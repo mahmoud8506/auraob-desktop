@@ -1,0 +1,63 @@
+name: build-windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Unpack the source
+        shell: pwsh
+        run: |
+          Expand-Archive -Path auraob_src.zip -DestinationPath src -Force
+          Get-ChildItem src | Select-Object Name
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install flask waitress pyinstaller
+
+      - name: Build AuraOB.exe
+        shell: pwsh
+        working-directory: src
+        run: python -m PyInstaller --noconfirm AuraOB.spec
+
+      - name: Package the folder
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path src\dist\AuraOB\instance | Out-Null
+          Copy-Item src\START_HERE_windows.txt src\dist\AuraOB\ -ErrorAction SilentlyContinue
+          Copy-Item src\README_ar.md src\dist\AuraOB\ -ErrorAction SilentlyContinue
+          Compress-Archive -Path src\dist\AuraOB\* -DestinationPath AuraOB-windows.zip -Force
+          Get-Item AuraOB-windows.zip | Select-Object Name, Length
+
+      - name: Upload the artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AuraOB-windows
+          path: AuraOB-windows.zip
+
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view auraob-windows-v1 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload auraob-windows-v1 AuraOB-windows.zip --clobber
+          } else {
+            gh release create auraob-windows-v1 AuraOB-windows.zip --title "AuraOB Windows build" --notes "Local Windows build of the AuraOB web app: unzip, run AuraOB.exe, put clinic.db in instance."
+          }
